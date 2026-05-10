@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>貪吃蛇遊戲</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Microsoft JhengHei', Arial, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: #fff;
+            padding: 20px;
+        }
+        h1 {
+            margin-bottom: 15px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        .scoreboard {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+        .scoreboard span {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 8px 16px;
+            border-radius: 8px;
+        }
+        canvas {
+            background-color: #0f1d3a;
+            border: 4px solid #fff;
+            border-radius: 8px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+            display: block;
+        }
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 15px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            background-color: #4caf50;
+            color: white;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:active {
+            transform: translateY(1px);
+        }
+        button.secondary {
+            background-color: #2196f3;
+        }
+        button.secondary:hover {
+            background-color: #1976d2;
+        }
+        .info {
+            margin-top: 15px;
+            font-size: 14px;
+            opacity: 0.85;
+            text-align: center;
+        }
+        .overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            font-size: 22px;
+            text-align: center;
+            padding: 20px;
+        }
+        .overlay.hidden {
+            display: none;
+        }
+        .canvas-wrapper {
+            position: relative;
+        }
+    </style>
+</head>
+<body>
+    <h1>🐍 貪吃蛇遊戲</h1>
+    <div class="scoreboard">
+        <span>分數：<b id="score">0</b></span>
+        <span>最高分：<b id="highScore">0</b></span>
+    </div>
+    <div class="canvas-wrapper">
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+        <div id="overlay" class="overlay">
+            <div id="overlayTitle">準備開始</div>
+            <div style="font-size: 16px; margin-top: 10px; opacity: 0.85;">按「開始」或空白鍵開始遊戲</div>
+        </div>
+    </div>
+    <div class="controls">
+        <button id="startBtn">開始 / 重新開始</button>
+        <button id="pauseBtn" class="secondary">暫停 / 繼續</button>
+    </div>
+    <div class="info">
+        使用方向鍵 ↑ ↓ ← → 或 W A S D 控制方向<br>
+        空白鍵：開始 / 暫停　　吃到食物可加分加長
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const highScoreEl = document.getElementById('highScore');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const startBtn = document.getElementById('startBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+
+        const GRID_SIZE = 20;
+        const TILE_COUNT = canvas.width / GRID_SIZE;
+        const INITIAL_SPEED = 140;
+        const MIN_SPEED = 60;
+
+        let snake, direction, nextDirection, food, score, highScore, speed, gameLoopId, isRunning, isPaused;
+
+        highScore = Number(localStorage.getItem('snakeHighScore') || 0);
+        highScoreEl.textContent = highScore;
+
+        function resetGame() {
+            snake = [
+                { x: 8, y: 10 },
+                { x: 7, y: 10 },
+                { x: 6, y: 10 }
+            ];
+            direction = { x: 1, y: 0 };
+            nextDirection = { x: 1, y: 0 };
+            score = 0;
+            speed = INITIAL_SPEED;
+            scoreEl.textContent = score;
+            placeFood();
+        }
+
+        function placeFood() {
+            while (true) {
+                const fx = Math.floor(Math.random() * TILE_COUNT);
+                const fy = Math.floor(Math.random() * TILE_COUNT);
+                if (!snake.some(s => s.x === fx && s.y === fy)) {
+                    food = { x: fx, y: fy };
+                    return;
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#0f1d3a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+            ctx.lineWidth = 1;
+            for (let i = 1; i < TILE_COUNT; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * GRID_SIZE, 0);
+                ctx.lineTo(i * GRID_SIZE, canvas.height);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, i * GRID_SIZE);
+                ctx.lineTo(canvas.width, i * GRID_SIZE);
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = '#ff5252';
+            ctx.beginPath();
+            const fcx = food.x * GRID_SIZE + GRID_SIZE / 2;
+            const fcy = food.y * GRID_SIZE + GRID_SIZE / 2;
+            ctx.arc(fcx, fcy, GRID_SIZE / 2 - 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            snake.forEach((seg, idx) => {
+                if (idx === 0) {
+                    ctx.fillStyle = '#76ff03';
+                } else {
+                    const shade = 180 - Math.min(idx * 4, 100);
+                    ctx.fillStyle = `rgb(80, ${shade}, 50)`;
+                }
+                ctx.fillRect(
+                    seg.x * GRID_SIZE + 1,
+                    seg.y * GRID_SIZE + 1,
+                    GRID_SIZE - 2,
+                    GRID_SIZE - 2
+                );
+            });
+        }
+
+        function step() {
+            direction = nextDirection;
+            const head = {
+                x: snake[0].x + direction.x,
+                y: snake[0].y + direction.y
+            };
+
+            if (
+                head.x < 0 || head.x >= TILE_COUNT ||
+                head.y < 0 || head.y >= TILE_COUNT ||
+                snake.some(s => s.x === head.x && s.y === head.y)
+            ) {
+                gameOver();
+                return;
+            }
+
+            snake.unshift(head);
+
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreEl.textContent = score;
+                if (score > highScore) {
+                    highScore = score;
+                    highScoreEl.textContent = highScore;
+                    localStorage.setItem('snakeHighScore', highScore);
+                }
+                if (speed > MIN_SPEED) {
+                    speed = Math.max(MIN_SPEED, speed - 4);
+                }
+                placeFood();
+            } else {
+                snake.pop();
+            }
+
+            draw();
+        }
+
+        function gameLoop() {
+            if (!isRunning || isPaused) return;
+            step();
+            if (isRunning) {
+                gameLoopId = setTimeout(gameLoop, speed);
+            }
+        }
+
+        function startGame() {
+            if (gameLoopId) clearTimeout(gameLoopId);
+            resetGame();
+            draw();
+            isRunning = true;
+            isPaused = false;
+            overlay.classList.add('hidden');
+            gameLoop();
+        }
+
+        function togglePause() {
+            if (!isRunning) return;
+            isPaused = !isPaused;
+            if (isPaused) {
+                overlayTitle.textContent = '已暫停';
+                overlay.querySelector('div:last-child').textContent = '按「暫停 / 繼續」或空白鍵繼續';
+                overlay.classList.remove('hidden');
+            } else {
+                overlay.classList.add('hidden');
+                gameLoop();
+            }
+        }
+
+        function gameOver() {
+            isRunning = false;
+            if (gameLoopId) clearTimeout(gameLoopId);
+            overlayTitle.textContent = '遊戲結束';
+            overlay.querySelector('div:last-child').textContent = `得分：${score}　按「開始」再玩一次`;
+            overlay.classList.remove('hidden');
+        }
+
+        function setDirection(dx, dy) {
+            if (direction.x + dx === 0 && direction.y + dy === 0) return;
+            nextDirection = { x: dx, y: dy };
+        }
+
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            switch (key) {
+                case 'arrowup':
+                case 'w':
+                    setDirection(0, -1);
+                    e.preventDefault();
+                    break;
+                case 'arrowdown':
+                case 's':
+                    setDirection(0, 1);
+                    e.preventDefault();
+                    break;
+                case 'arrowleft':
+                case 'a':
+                    setDirection(-1, 0);
+                    e.preventDefault();
+                    break;
+                case 'arrowright':
+                case 'd':
+                    setDirection(1, 0);
+                    e.preventDefault();
+                    break;
+                case ' ':
+                    if (!isRunning) {
+                        startGame();
+                    } else {
+                        togglePause();
+                    }
+                    e.preventDefault();
+                    break;
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+        pauseBtn.addEventListener('click', togglePause);
+
+        resetGame();
+        draw();
+    </script>
+</body>
+</html>
